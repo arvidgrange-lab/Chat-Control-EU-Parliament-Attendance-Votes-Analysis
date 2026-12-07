@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Attendance by sitting day</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <!-- html-to-image: turns the whole <figure> (headline + chart + source) into a PNG, with the web fonts embedded -->
+  <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" crossorigin="anonymous">
+  <style>
+    :root {
+      --ink: #141414;
+      --ink-muted: #5e5e5a;
+      --paper: #ffffff;
+      --grid: #e3e3de;
+      /* seat colours: same as the hemicycle in the story's index.html */
+      --seat-present: #1f4b7a;
+      --seat-present-stroke: #a7a7a7;
+      --seat-empty: #e6e6e6;
+      --seat-empty-stroke: #b3b3b3;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: 'Roboto Mono', monospace;
+    }
+    .chart {
+      max-width: 1000px;
+      margin: 48px auto;
+      padding: 0 20px;
+    }
+    .chart h2 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      line-height: 1.25;
+      margin: 0 0 6px;
+    }
+    .chart .dek {
+      font-family: 'Roboto Mono', monospace;
+      font-size: 0.95rem;
+      color: var(--ink-muted);
+      margin: 0 0 14px;
+    }
+    .legend {
+      display: flex;
+      gap: 18px;
+      font-family: 'Roboto Mono', monospace;
+      font-size: 0.85rem;
+      color: var(--ink);
+      margin: 0 0 8px;
+    }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .legend i {
+      display: inline-block;
+      width: 12px; height: 12px;
+      border-radius: 50%;
+    }
+    .chart .source {
+      font-family: 'Roboto Mono', monospace;
+      font-size: 0.75rem;
+      color: var(--ink-muted);
+      margin-top: 10px;
+    }
+    svg { display: block; width: 100%; height: auto; }
+    .day-label {
+      font-family: 'Roboto Mono', monospace;
+      font-size: 42px;
+      font-weight: 600;
+      fill: var(--ink);
+    }
+    .value-label {
+      font-family: 'Roboto Mono', monospace;
+      font-size: 42px;
+      font-weight: 600;
+      fill: var(--ink);
+    }
+    .sub-label {
+      font-family: 'Roboto Mono', monospace;
+      font-size: 34px;
+      fill: var(--ink-muted);
+    }
+    .tooltip {
+      position: fixed;
+      pointer-events: none;
+      background: var(--ink);
+      color: var(--paper);
+      font-family: 'Roboto Mono', monospace;
+      font-size: 13px;
+      line-height: 1.4;
+      padding: 6px 10px;
+      border-radius: 4px;
+      opacity: 0;
+      transition: opacity 0.1s;
+      white-space: nowrap;
+    }
+    .export {
+      max-width: 1000px;
+      margin: -36px auto 48px;
+      padding: 0 20px;
+      display: flex;
+      gap: 8px;
+    }
+    .export button {
+      font-family: 'Roboto Mono', monospace;
+      font-size: 0.8rem;
+      color: var(--ink);
+      background: transparent;
+      border: 1px solid var(--ink-muted);
+      border-radius: 4px;
+      padding: 4px 10px;
+      cursor: pointer;
+    }
+    .export button:hover { background: var(--grid); }
+  </style>
+</head>
+<body>
+
+  <figure class="chart" id="chart-attendance">
+    <h2>The Thursday Exodus</h2>
+    <p class="dek">Average number of MEPs in the chamber during voting days.</p>
+    <div class="legend">
+      <span><i style="background: var(--seat-present)"></i>Attending</span>
+      <span><i style="background: var(--seat-empty); border: 1px solid var(--seat-empty-stroke)"></i>Empty seat</span>
+    </div>
+    <div class="plot"></div>
+    <p class="source">2023 - 2024 the EU-parliament had 705 members instead of 720. Those numbers are included in the graph without adjustment. <br>Source: European Parliament Open Data Portal</p>
+  </figure>
+  <div class="export">
+    <button onclick="downloadPNG('chart-attendance', 'attendance_hemicycles')">Download PNG</button>
+    <button onclick="downloadSVG('chart-attendance', 'attendance_hemicycles')">Download SVG</button>
+  </div>
+
+  <div class="tooltip" id="tooltip"></div>
+
+  <script>
+    const days = [
+      { label: "Tuesday",            present: 643 },
+      { label: "Wednesday",          present: 632 },
+      { label: "Thursday",           present: 589 },
+      { label: "Thursday afternoon", present: 576 },
+    ];
+
+    // ---------- hemicycle geometry: identical to the story's index.html ----------
+    const totalSeats = 720;
+    const hRows = 20;
+    const seatsPerRow = totalSeats / hRows;
+    const seatRadius = 5;
+    const centerX = 450;
+    const centerY = 480;
+
+    const angleForSeat = (row, iInRow) => {
+      const start = Math.PI * 0.18;
+      const end = Math.PI * 1.82;
+      const angle = start + (iInRow / seatsPerRow) * (end - start);
+      return angle - Math.PI / 2.08;
+    };
+    const seatX = i => {
+      const row = Math.floor(i / seatsPerRow);
+      return centerX + Math.cos(angleForSeat(row, i % seatsPerRow)) * (70 + row * 12);
+    };
+    const seatY = i => {
+      const row = Math.floor(i / seatsPerRow);
+      return centerY + Math.sin(angleForSeat(row, i % seatsPerRow)) * (70 + row * 12);
+    };
+
+    // ---------- small multiples: one chamber per day, side by side ----------
+    const seatsXY = d3.range(totalSeats).map(i => [seatX(i), seatY(i)]);
+    const pad = seatRadius + 2;
+    const x0 = d3.min(seatsXY, d => d[0]) - pad, x1 = d3.max(seatsXY, d => d[0]) + pad;
+    const y0 = d3.min(seatsXY, d => d[1]) - pad, y1 = d3.max(seatsXY, d => d[1]) + pad;
+    const cellW = x1 - x0, chamberH = y1 - y0;
+    const gap = 40;                 // space between chambers
+    const labelH = 200;             // room under each chamber for the labels
+    const width = days.length * cellW + (days.length - 1) * gap;
+    const height = chamberH + labelH;
+
+    const svg = d3.select("#chart-attendance .plot").append("svg")
+      .attr("viewBox", [0, 0, width, height])
+      .attr("role", "img")
+      .attr("aria-label", "Four parliament chambers of 720 seats. Average MEPs present: " +
+        days.map(d => `${d.label} ${d.present}`).join(", ") + ".");
+
+    const tooltip = d3.select("#tooltip");
+
+    const multiple = svg.selectAll("g.multiple")
+      .data(days)
+      .join("g")
+      .attr("class", "multiple")
+      .attr("transform", (d, i) => `translate(${i * (cellW + gap) - x0},${-y0})`);
+
+    // seats
+    multiple.selectAll("circle")
+      .data(d => d3.range(totalSeats).map(i => ({ i, present: i < d.present })))
+      .join("circle")
+      .attr("cx", s => seatX(s.i))
+      .attr("cy", s => seatY(s.i))
+      .attr("r", seatRadius)
+      .attr("fill", s => s.present ? "var(--seat-present)" : "var(--seat-empty)")
+      .attr("stroke", s => s.present ? "var(--seat-present-stroke)" : "var(--seat-empty-stroke)")
+      .attr("stroke-width", s => s.present ? 0.7 : 0.9);
+
+    // labels under each chamber
+    const labelX = x0 + cellW / 2;
+    const labelTop = y1 + 58;
+    multiple.append("text")
+      .attr("class", "day-label")
+      .attr("x", labelX).attr("y", labelTop)
+      .attr("text-anchor", "middle")
+      .text(d => d.label);
+    multiple.append("text")
+      .attr("class", "value-label")
+      .attr("x", labelX).attr("y", labelTop + 82)
+      .attr("text-anchor", "middle")
+      .text(d => d.present);
+    multiple.append("text")
+      .attr("class", "sub-label")
+      .attr("x", labelX).attr("y", labelTop + 130)
+      .attr("text-anchor", "middle")
+      .text(d => `${totalSeats - d.present} empty seats`);
+
+    // hover: one hit area per chamber
+    multiple.append("rect")
+      .attr("class", "hit")
+      .attr("x", x0).attr("y", y0)
+      .attr("width", cellW).attr("height", height)
+      .attr("fill", "transparent")
+      .on("pointerenter pointermove", (event, d) => {
+        tooltip
+          .html(`<strong>${d.label}</strong><br>${d.present} of ${totalSeats} seats filled<br>${totalSeats - d.present} empty`)
+          .style("left", (event.clientX + 14) + "px")
+          .style("top", (event.clientY - 14) + "px")
+          .style("opacity", 1);
+      })
+      .on("pointerleave", () => tooltip.style("opacity", 0));
+
+    // ---------- export ----------
+    function saveFile(href, filename) {
+      const a = document.createElement("a");
+      a.href = href;
+      a.download = filename;
+      a.click();
+    }
+
+    // PNG: the whole figure (headline, legend, chart, source) at 2x resolution, fonts included
+    async function downloadPNG(figureId, name) {
+      const node = document.getElementById(figureId);
+      const paper = getComputedStyle(document.documentElement).getPropertyValue("--paper").trim();
+      const p = 20;  // same as the figure's side padding, so all four edges match
+      const url = await htmlToImage.toPng(node, {
+        pixelRatio: 2,
+        backgroundColor: paper,
+        width: node.offsetWidth,
+        height: node.offsetHeight + p * 2,
+        style: { margin: "0", paddingTop: p + "px", paddingBottom: p + "px" },
+      });
+      saveFile(url, name + ".png");
+    }
+
+    // SVG: the chambers and their labels only, with all CSS written into the elements so it
+    // opens correctly in Illustrator/Figma/Inkscape. Headline, legend and source are HTML, so they're not included.
+    function downloadSVG(figureId, name) {
+      const svgEl = document.querySelector(`#${figureId} svg`);
+      const clone = svgEl.cloneNode(true);
+      const props = ["fill", "stroke", "stroke-width", "font-family", "font-size", "font-weight", "text-anchor"];
+      const src = svgEl.querySelectorAll("*"), dst = clone.querySelectorAll("*");
+      src.forEach((el, i) => {
+        const cs = getComputedStyle(el);
+        props.forEach(p => dst[i].style.setProperty(p, cs.getPropertyValue(p)));
+        dst[i].removeAttribute("class");
+      });
+      dst.forEach(el => { if (el.getAttribute("fill") === "transparent") el.remove(); });
+      const [, , w, h] = svgEl.getAttribute("viewBox").split(/[ ,]+/).map(Number);
+      clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+      clone.setAttribute("width", w);
+      clone.setAttribute("height", h);
+      const blob = new Blob([new XMLSerializer().serializeToString(clone)], { type: "image/svg+xml" });
+      saveFile(URL.createObjectURL(blob), name + ".svg");
+    }
+  </script>
+</body>
+</html>

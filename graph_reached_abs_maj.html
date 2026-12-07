@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Absolute majority by sitting day</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <!-- html-to-image: turns a whole <figure> (headline + chart + source) into a PNG, with the web fonts embedded -->
+  <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" crossorigin="anonymous">
+  <style>
+    :root {
+      --ink: #141414;
+      --ink-muted: #5e5e5a;
+      --paper: #ffffff;
+      --grid: #e3e3de;
+      --bar: #a9bdd0;        /* muted light blue: Tuesday & Wednesday */
+      --highlight: #c4675f;  /* muted red: Thursday */
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: 'Roboto Mono', monospace;
+    }
+    .chart {
+      max-width: 640px;
+      margin: 48px auto;
+      padding: 0 20px;
+    }
+    .chart h2 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      line-height: 1.25;
+      margin: 0 0 6px;
+    }
+    .chart .dek {
+      font-size: 0.95rem;
+      color: var(--ink-muted);
+      margin: 0 0 18px;
+    }
+    .chart .source {
+      font-size: 0.75rem;
+      color: var(--ink-muted);
+      margin-top: 10px;
+    }
+    svg { display: block; width: 100%; height: auto; overflow: visible; }
+    .axis text {
+      font-family: 'Roboto Mono', monospace;
+      font-size: 14px;
+      fill: var(--ink);
+    }
+    .axis path, .axis line { display: none; }
+    .grid line { stroke: var(--grid); }
+    .grid path { display: none; }
+    .grid text {
+      font-family: 'Roboto Mono', monospace;
+      font-size: 11px;
+      fill: var(--ink-muted);
+    }
+    .baseline { stroke: var(--ink); stroke-width: 1; }
+    .value {
+      font-family: 'Roboto Mono', monospace;
+      font-size: 19px;
+      font-weight: 600;
+      fill: var(--ink-muted);
+    }
+    .count {
+      font-family: 'Roboto Mono', monospace;
+      font-size: 12px;
+      fill: var(--ink-muted);
+    }
+    .tooltip {
+      position: fixed;
+      pointer-events: none;
+      background: var(--ink);
+      color: var(--paper);
+      font-family: 'Roboto Mono', monospace;
+      font-size: 13px;
+      line-height: 1.4;
+      padding: 6px 10px;
+      border-radius: 4px;
+      opacity: 0;
+      transition: opacity 0.1s;
+      white-space: nowrap;
+    }
+    .export {
+      max-width: 640px;
+      margin: -36px auto 48px;
+      padding: 0 20px;
+      display: flex;
+      gap: 8px;
+    }
+    .export button {
+      font-family: 'Roboto Mono', monospace;
+      font-size: 0.8rem;
+      color: var(--ink);
+      background: transparent;
+      border: 1px solid var(--ink-muted);
+      border-radius: 4px;
+      padding: 4px 10px;
+      cursor: pointer;
+    }
+    .export button:hover { background: var(--grid); }
+  </style>
+</head>
+<body>
+
+  <figure class="chart" id="chart-abs-maj">
+    <h2>Färre omröstningar når absolut majoritet på torsdagar</h2>
+    <p class="dek">Andelen avslutande omröstningar där röster <i>för</i> ett förslag nådde siffrorna som krävs för absolut majoritet, sedan 2023. </p>
+    <div class="plot"></div>
+    <p class="source">Eftersom de flesta lagförslag har förhandlats klart innan omröstning ligger den genomsnittliga siffran högt. <br>Absolut majoritet: 361 röster (353 fram till juli 2024). <br><br>Källa: European Parliament Open Data Portal</p>
+  </figure>
+  <div class="export">
+    <button onclick="downloadPNG('chart-abs-maj', 'absolute_majority_by_day')">Download PNG</button>
+    <button onclick="downloadSVG('chart-abs-maj', 'absolute_majority_by_day')">Download SVG</button>
+  </div>
+
+  <div class="tooltip" id="tooltip"></div>
+
+  <script>
+    const data = [
+      { day: "Tisdagar",   reached: 369, total: 395 },
+      { day: "Onsdagar", reached: 548, total: 640 },
+      { day: "Torsdagar",  reached: 429, total: 533 },
+    ].map(d => ({ ...d, pct: d.reached / d.total * 100 }));
+
+    const highlight = "Torsdagar";   // must match the day name above exactly
+    const tooltip = d3.select("#tooltip");
+
+    const width = 600, height = 360;
+    const margin = { top: 30, right: 0, bottom: 34, left: 40 };
+
+    const x = d3.scaleBand()
+      .domain(data.map(d => d.day))
+      .range([margin.left, width - margin.right])
+      .padding(0.32);
+
+    const y = d3.scaleLinear()
+      .domain([0, 100])
+      .range([height - margin.bottom, margin.top]);
+
+    const svg = d3.select("#chart-abs-maj .plot").append("svg")
+      .attr("viewBox", [0, 0, width, height])
+      .attr("role", "img")
+      .attr("aria-label", "Bar chart. " + data.map(d =>
+        `${d.day}: ${d.pct.toFixed(1)}% (${d.reached} of ${d.total})`).join(", "));
+
+    // light horizontal grid with % labels on the left
+    svg.append("g")
+      .attr("class", "grid")
+      .attr("transform", `translate(${margin.left},0)`)
+      .call(d3.axisLeft(y).tickValues([0, 25, 50, 75, 100]).tickFormat(d => d + "%")
+        .tickSize(-(width - margin.left - margin.right)).tickPadding(8));
+
+    // bars: rounded 4px top corners, square at the baseline
+    const r = 4;
+    const barPath = d => {
+      const x0 = x(d.day), w = x.bandwidth(), y0 = y(0), y1 = y(d.pct);
+      const rr = Math.min(r, (y0 - y1) / 2, w / 2);
+      return `M${x0},${y0}V${y1 + rr}Q${x0},${y1} ${x0 + rr},${y1}H${x0 + w - rr}Q${x0 + w},${y1} ${x0 + w},${y1 + rr}V${y0}Z`;
+    };
+
+    svg.append("g")
+      .selectAll("path")
+      .data(data)
+      .join("path")
+      .attr("d", barPath)
+      .attr("fill", d => d.day === highlight ? "var(--highlight)" : "var(--bar)");
+
+    // percentage above each bar
+    svg.append("g")
+      .selectAll("text")
+      .data(data)
+      .join("text")
+      .attr("class", "value")
+      .attr("x", d => x(d.day) + x.bandwidth() / 2)
+      .attr("y", d => y(d.pct) - 8)
+      .attr("text-anchor", "middle")
+      .text(d => d.pct.toFixed(1) + "%");
+
+    // baseline + day labels + "x of y" under each day
+    svg.append("line")
+      .attr("class", "baseline")
+      .attr("x1", margin.left).attr("x2", width - margin.right)
+      .attr("y1", y(0)).attr("y2", y(0));
+
+    svg.append("g")
+      .attr("class", "axis")
+      .attr("transform", `translate(0,${height - margin.bottom})`)
+      .call(d3.axisBottom(x).tickSizeOuter(0))
+      .selectAll("text")
+      .attr("dy", "1.2em")
+      .style("font-weight", 400);
+
+    // hover: full-height hit areas, larger than the bars
+    svg.append("g")
+      .selectAll("rect")
+      .data(data)
+      .join("rect")
+      .attr("x", d => x(d.day) - (x.step() - x.bandwidth()) / 2)
+      .attr("width", x.step())
+      .attr("y", margin.top)
+      .attr("height", height - margin.top - margin.bottom)
+      .attr("fill", "transparent")
+      .on("pointerenter pointermove", (event, d) => {
+        tooltip
+          .html(`<strong>${d.day}</strong><br>${d.reached} of ${d.total} agenda items (${d.pct.toFixed(1)}%)`)
+          .style("left", (event.clientX + 14) + "px")
+          .style("top", (event.clientY - 14) + "px")
+          .style("opacity", 1);
+      })
+      .on("pointerleave", () => tooltip.style("opacity", 0));
+
+    // ---------- export ----------
+    function saveFile(href, filename) {
+      const a = document.createElement("a");
+      a.href = href;
+      a.download = filename;
+      a.click();
+    }
+
+    // PNG: the whole figure (headline, chart, source) at 2x resolution, fonts included
+    async function downloadPNG(figureId, name) {
+      const node = document.getElementById(figureId);
+      const paper = getComputedStyle(document.documentElement).getPropertyValue("--paper").trim();
+      const pad = 20;  // same as the figure's side padding, so all four edges match
+      const url = await htmlToImage.toPng(node, {
+        pixelRatio: 2,
+        backgroundColor: paper,
+        width: node.offsetWidth,
+        height: node.offsetHeight + pad * 2,
+        style: { margin: "0", paddingTop: pad + "px", paddingBottom: pad + "px" },
+      });
+      saveFile(url, name + ".png");
+    }
+
+    // SVG: the chart graphic only, with all CSS written into the elements so it opens
+    // correctly in Illustrator/Figma/Inkscape. Headline and source are HTML, so they're not included.
+    function downloadSVG(figureId, name) {
+      const svgEl = document.querySelector(`#${figureId} svg`);
+      const clone = svgEl.cloneNode(true);
+      const props = ["fill", "stroke", "stroke-width", "font-family", "font-size", "font-weight", "display", "opacity"];
+      const src = svgEl.querySelectorAll("*"), dst = clone.querySelectorAll("*");
+      src.forEach((el, i) => {
+        const cs = getComputedStyle(el);
+        props.forEach(p => dst[i].style.setProperty(p, cs.getPropertyValue(p)));
+        dst[i].removeAttribute("class");
+      });
+      // drop the invisible hover areas and anything hidden by CSS
+      dst.forEach(el => {
+        if (el.getAttribute("fill") === "transparent" || el.style.display === "none") el.remove();
+      });
+      const [, , w, h] = svgEl.getAttribute("viewBox").split(/[ ,]+/).map(Number);
+      clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+      clone.setAttribute("width", w);
+      clone.setAttribute("height", h);
+      const blob = new Blob([new XMLSerializer().serializeToString(clone)], { type: "image/svg+xml" });
+      saveFile(URL.createObjectURL(blob), name + ".svg");
+    }
+  </script>
+</body>
+</html>
