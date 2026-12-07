@@ -23,4 +23,4 @@ While this shows a similar pattern, although Thursdays scoring higher than Wedne
 
 I decided to look at the first and last votes of an item only, as they would be more probable to be votes on adopting or rejecting laws, rather than amendments etc. I considered this a more representative pool of votes to analyze.
 
-They yielded similar results, with the result from analysis on last agenda votes being published. I also did a semantic filtering of procedures (def classify(s):), in order to filter out most votes that were not adopting or rejecting legislation. This analysis also yielded similar results to the numbers published.
+This yielded similar results, with the result from the analysis of last agenda votes being those that are published in the article (https://arvidgrange.substack.com/publish/post/228254384). I also did a semantic filtering of procedures (def classify(s):), in order to filter out most votes that were not adopting or rejecting legislation, as well as checking if the filtering of first and last votes really preserve mainly the votes on adopting or rejecting. These methods further supported the validity of the analysis.
