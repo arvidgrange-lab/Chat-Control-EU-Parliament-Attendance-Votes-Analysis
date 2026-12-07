@@ -19,7 +19,7 @@ On Thursdays: 1535 of 4102 (37.4%) reached an absolute majority in favor
 On Tuesdays: 964 of 2126 (45.3%) reached an absolute majority in favor
 On Wednesdays: 1619 of 4676 (34.6%) reached an absolute majority in favor
 
-While this shows a similar pattern, although Thursdays scoring hinger than Wednesdays, it did not match results from a preliminary analysis I had done.
+While this shows a similar pattern, although Thursdays scoring higher than Wednesdays, it did not match results from a preliminary analysis I had done.
 
 I decided to look at the first and last votes of an item only, as they would be more probable to be votes on adopting or rejecting laws, rather than amendments etc. I considered this a more representative pool of votes to analyze.
 
